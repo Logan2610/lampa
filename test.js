@@ -1,129 +1,5 @@
-(function(){
-  try{
-    var sas = (location.protocol === 'https:' ? ';SameSite=Lax;Secure' : ';SameSite=Lax');
-    document.cookie = 'lampac_token=1302405c-f6d0-45f3-8168-0fee301f5e1c;path=/;max-age=31536000' + sas;
-    document.cookie = 'alpac_token=1302405c-f6d0-45f3-8168-0fee301f5e1c;path=/;max-age=31536000' + sas;
-  }catch(e){}
-  try{
-    localStorage.setItem('lampac_auth_token', '1302405c-f6d0-45f3-8168-0fee301f5e1c');
-  }catch(e){}
-})();
-
 (function() {
   'use strict';
-
-  // Batch Transcoding — pre-transcode series episodes for instant switching.
-  (function(){
-    if (!true) return;
-
-    var _batchId = null;
-    var _heartbeatTimer = null;
-
-    function startBatch(element, playlist) {
-      if (!element.isonline || !playlist || playlist.length < 2) return Promise.resolve(false);
-
-      var episodes = [];
-      for (var i = 0; i < Math.min(playlist.length, 20); i++) {
-        var ep = playlist[i];
-        var url = typeof ep.url === 'string' ? ep.url : '';
-        if (!url || /\.(m3u8|mpd)(\?|$)/i.test(url)) continue;
-        episodes.push({ url: url, title: ep.title || '', audioIndex: 0 });
-      }
-
-      if (episodes.length < 2) return Promise.resolve(false);
-
-      return fetch('/transcoding/batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ episodes: episodes, subtitles: true })
-      })
-      .then(function(resp) {
-        if (!resp.ok) return false;
-        return resp.json();
-      })
-      .then(function(data) {
-        if (!data || !data.batchId) return false;
-
-        _batchId = data.batchId;
-
-        if (data.episodes) {
-          data.episodes.forEach(function(ep) {
-            if (ep.playlistUrl && ep.index < playlist.length) {
-              playlist[ep.index].url = ep.playlistUrl;
-              delete playlist[ep.index].quality;
-              delete playlist[ep.index].qualitys;
-            }
-          });
-
-          var currentIdx = 0;
-          for (var j = 0; j < playlist.length; j++) {
-            if (playlist[j].url === element.url || playlist[j].title === element.title) {
-              currentIdx = j;
-              break;
-            }
-          }
-          if (data.episodes[currentIdx] && data.episodes[currentIdx].playlistUrl) {
-            element.url = data.episodes[currentIdx].playlistUrl;
-            delete element.quality;
-            delete element.qualitys;
-          }
-        }
-
-        stopBatch();
-        _heartbeatTimer = setInterval(function() {
-          if (_batchId) {
-            fetch('/transcoding/batch/' + _batchId + '/heartbeat').catch(function(){});
-          }
-        }, 10000);
-
-        if (typeof Lampa !== 'undefined' && Lampa.Player && Lampa.Player.listener) {
-          Lampa.Player.listener.follow('playlist', function(data) {
-            if (_batchId && data && typeof data.position === 'number') {
-              fetch('/transcoding/batch/' + _batchId + '/episode/' + data.position, {
-                method: 'POST'
-              }).then(function(resp) {
-                if (!resp.ok) return;
-                return resp.json();
-              }).then(function(info) {
-                if (info && info.playlistUrl) {
-                  console.log('[BatchTC] Episode ' + data.position + ' ready:', info.state);
-                }
-              }).catch(function(){});
-            }
-          });
-
-          Lampa.Player.listener.follow('destroy', function() {
-            stopBatch();
-          });
-        }
-
-        console.log('[BatchTC] Batch started:', _batchId, 'episodes:', episodes.length);
-        return true;
-      })
-      .catch(function(e) {
-        console.warn('[BatchTC] Failed to start batch:', e);
-        return false;
-      });
-    }
-
-    function stopBatch() {
-      if (_heartbeatTimer) {
-        clearInterval(_heartbeatTimer);
-        _heartbeatTimer = null;
-      }
-      if (_batchId) {
-        fetch('/transcoding/batch/' + _batchId + '/stop').catch(function(){});
-        _batchId = null;
-      }
-    }
-
-    window.__batchTranscoding = {
-      start: startBatch,
-      stop: stopBatch,
-      active: function() { return !!_batchId; }
-    };
-  })();
-
 
   var Defined = {
     api: 'lampac',
@@ -246,33 +122,7 @@
           if (Lampa.Arrays.isObject(html) || Lampa.Arrays.isArray(html)) {
             html = JSON.stringify(html);
           }
-
-          if (typeof CompressionStream !== 'undefined' && html && html.length > 1000) {
-            var compressionStream = new CompressionStream('gzip');
-            var encoder = new TextEncoder();
-            var readable = new ReadableStream({
-              start: function(controller) {
-                controller.enqueue(encoder.encode(html));
-                controller.close();
-              }
-            });
-            var compressedStream = readable.pipeThrough(compressionStream);
-            new Response(compressedStream).arrayBuffer()
-              .then(function(compressedBuffer) {
-                var compressedArray = new Uint8Array(compressedBuffer);
-                if (compressedArray.length > html.length) {
-                  sendResult('result', html);
-                } else {
-                  sendResult('gzresult', compressedArray);
-                }
-              })
-              .catch(function() {
-                sendResult('result', html);
-              });
-
-          } else {
-            sendResult('result', html);
-          }
+          sendResult('result', html);
         }
 
         if (url == 'eval') {
@@ -292,12 +142,6 @@
           });
         }
       });
-
-      client.on('Connected', function(connectionId) {
-        window.rch_nws[hostkey].connectionId = connectionId;
-      });
-      client.on('Closed', function() {});
-      client.on('Error', function(err) {});
     });
   };
   window.rch_nws[hostkey].typeInvoke('https://beta.l-vid.online', function() {});
@@ -343,18 +187,7 @@
   var device_fp = '';
   try {
     var fp = [];
-    fp.push(screen.width + 'x' + screen.height + ':' + screen.availWidth + 'x' + screen.availHeight);
-    fp.push(screen.colorDepth || 0);
-    fp.push(window.devicePixelRatio || 1);
-    fp.push(navigator.hardwareConcurrency || 0);
-    fp.push(navigator.deviceMemory || 0);
-    fp.push(navigator.maxTouchPoints || 0);
-    fp.push(navigator.platform || '');
-    fp.push(navigator.language || '');
-    fp.push((navigator.languages || []).join(','));
-    try { fp.push(Intl.DateTimeFormat().resolvedOptions().timeZone); } catch(e) { fp.push(''); }
-    fp.push(new Date().getTimezoneOffset());
-    fp.push(Math.tan(-1e300));
+    fp.push(screen.width + 'x' + screen.height);
     device_fp = fnv1a(fp.join('|||'));
   } catch(e) {}
 
@@ -370,46 +203,13 @@
     }
     if (url.indexOf('token=') == -1) {
       var token = '1302405c-f6d0-45f3-8168-0fee301f5e1c';
-      if (!token) {
-        try { var m = document.cookie.match(/(?:^|;\s*)lampac_token=([^;]+)/); if (m) token = decodeURIComponent(m[1]); } catch(e) {}
-      }
-      if (!token) {
-        try { token = localStorage.getItem('lampac_auth_token') || ''; } catch(e) {}
-      }
       if (token) url = Lampa.Utils.addUrlComponent(url, 'token=' + encodeURIComponent(token));
-    }
-    if (url.indexOf('fp=') == -1 && device_fp) {
-      url = Lampa.Utils.addUrlComponent(url, 'fp=' + encodeURIComponent(device_fp));
-    }
-    if (url.indexOf('nws_id=') == -1 && window.rch_nws && window.rch_nws[hostkey]) {
-      var nws_id = window.rch_nws[hostkey].connectionId || Lampa.Storage.get('lampac_nws_id', '');
-      if (nws_id) url = Lampa.Utils.addUrlComponent(url, 'nws_id=' + encodeURIComponent(nws_id));
     }
     return url;
   }
   
   function lampacAuthHeaders() {
-    var names = ['alpac_token', 'lampac_token'];
     var tok = '1302405c-f6d0-45f3-8168-0fee301f5e1c';
-    try {
-      if (Lampa && Lampa.Storage) {
-        for (var i = 0; i < names.length && !tok; i++) tok = Lampa.Storage.get(names[i], '') || '';
-        if (!tok) tok = Lampa.Storage.get('lampac_auth_token', '') || '';
-      }
-    } catch (e) {}
-    if (!tok) {
-      try { tok = localStorage.getItem('lampac_auth_token') || ''; } catch (e) {}
-    }
-    if (!tok) {
-      try {
-        for (var j = 0; j < names.length && !tok; j++) {
-          var re = new RegExp('(?:^|;\\s*)' + names[j] + '=([^;]*)');
-          var m = document.cookie.match(re);
-          if (m && m[1]) tok = decodeURIComponent(m[1]);
-        }
-      } catch (e) {}
-    }
-    if (!tok) return {};
     return {'X-Lampac-Token': tok, 'X-Alpac-Token': tok};
   }
 
@@ -444,196 +244,3 @@
       season: [],
       voice: []
     };
-    
-    if (balansers_with_search == undefined) {
-      network.timeout(10000);
-      network.silent(account('https://beta.l-vid.online/lite/withsearch'), function(json) {
-        balansers_with_search = json;
-      }, function() {
-          balansers_with_search = [];
-      });
-    }
-    
-    function balanserName(j) {
-      var bals = j.balanser;
-      var name = j.name.split(' ')[0];
-      return (bals || name).toLowerCase();
-    }
-
-    function lampacBalanserRename(key, def) {
-      try {
-        var seen = Lampa.Storage.get('lampac_balansers_seen', {});
-        if (seen[key] !== def) { seen[key] = def; Lampa.Storage.set('lampac_balansers_seen', seen); }
-        var pid = String(Lampa.Storage.get('lampac_profile_id', '') || '');
-        var all = Lampa.Storage.get('lampac_balanser_names', {});
-        var map = all[pid] || {};
-        var custom = map[key];
-        return (custom && String(custom).trim()) ? custom : def;
-      } catch (e) { return def; }
-    }
-    
-    function clarificationSearchAdd(value){
-        var id = Lampa.Utils.hash(object.movie.number_of_seasons ? object.movie.original_name : object.movie.original_title);
-        var all = Lampa.Storage.get('clarification_search','{}');
-        all[id] = value;
-        Lampa.Storage.set('clarification_search',all);
-    }
-    
-    function clarificationSearchDelete(){
-        var id = Lampa.Utils.hash(object.movie.number_of_seasons ? object.movie.original_name : object.movie.original_title);
-        var all = Lampa.Storage.get('clarification_search','{}');
-        delete all[id];
-        Lampa.Storage.set('clarification_search',all);
-    }
-    
-    this.initialize = function() {
-      var _this = this;
-      this.loading(true);
-      filter.onSearch = function(value) {
-        clarificationSearchAdd(value);
-        Lampa.Activity.replace({
-          search: value,
-          clarification: true,
-          similar: true
-        });
-      };
-      filter.onBack = function() {
-        _this.start();
-      };
-      filter.render().find('.selector').on('hover:enter', function() {
-        clearInterval(balanser_timer);
-      });
-      filter.render().find('.filter--search').appendTo(filter.render().find('.torrent-filter'));
-      filter.onSelect = function(type, a, b) {
-        if (type == 'filter') {
-          if (a.reset) {
-            clarificationSearchDelete();
-            _this.replaceChoice({
-              season: 0,
-              voice: 0,
-              voice_url: '',
-              voice_name: ''
-            });
-            setTimeout(function() {
-              Lampa.Select.close();
-              Lampa.Activity.replace({
-                  clarification: 0,
-                  similar: 0
-              });
-            }, 10);
-          } else {
-            var url = filter_find[a.stype][b.index].url;
-            var choice = _this.getChoice();
-            if (a.stype == 'voice') {
-              choice.voice_name = filter_find.voice[b.index].title;
-              choice.voice_url = url;
-            }
-            choice[a.stype] = b.index;
-            _this.saveChoice(choice);
-            _this.reset();
-            _this.request(url);
-            setTimeout(Lampa.Select.close, 10);
-          }
-        } else if (type == 'sort') {
-          Lampa.Select.close();
-          object.lampac_custom_select = a.source;
-          _this.changeBalanser(a.source);
-        }
-      };
-      if (filter.addButtonBack) filter.addButtonBack();
-      filter.render().find('.filter--sort span').text(Lampa.Lang.translate('lampac_balanser'));
-      scroll.body().addClass('torrent-list');
-      files.appendFiles(scroll.render());
-      files.appendHead(filter.render());
-      scroll.minus(files.render().find('.explorer__files-head'));
-      scroll.body().append(Lampa.Template.get('lampac_content_loading'));
-      Lampa.Controller.enable('content');
-      this.loading(false);
-      if(object.balanser){
-          files.render().find('.filter--search').remove();
-          sources = {};
-          sources[object.balanser] = {name: object.balanser};
-          balanser = object.balanser;
-          filter_sources = [];
-          
-          return network["native"](account(object.url.replace('rjson=','nojson=')), this.parse.bind(this), function(){
-              files.render().find('.torrent-filter').remove();
-              _this.empty();
-          }, false, {
-            dataType: 'text',
-            headers: Object.assign({'X-Kit-AesGcm': Lampa.Storage.get('aesgcmkey', '')}, lampacAuthHeaders())
-          });
-      } 
-      this.externalids().then(function() {
-        return _this.createSource();
-      }).then(function(json) {
-        if (!balansers_with_search.find(function(b) {
-            return balanser.slice(0, b.length) == b;
-          })) {
-          filter.render().find('.filter--search').addClass('hide');
-        }
-        _this.search();
-      })["catch"](function(e) {
-        _this.noConnectToServer(e);
-      });
-    };
-    this.rch = function(json, noreset) {
-      var _this2 = this;
-      rchRun(json, function() {
-        if (!noreset) _this2.find();
-        else noreset();
-      });
-    };
-    this.externalids = function() {
-      return new Promise(function(resolve, reject) {
-        if (!object.movie.imdb_id || !object.movie.kinopoisk_id) {
-          var query = [];
-          query.push('id=' + encodeURIComponent(object.movie.id));
-          query.push('serial=' + (object.movie.name ? 1 : 0));
-          if (object.movie.imdb_id) query.push('imdb_id=' + (object.movie.imdb_id || ''));
-          if (object.movie.kinopoisk_id) query.push('kinopoisk_id=' + (object.movie.kinopoisk_id || ''));
-          var url = Defined.localhost + 'externalids?' + query.join('&');
-          network.timeout(10000);
-          network.silent(account(url), function(json) {
-            for (var name in json) {
-              object.movie[name] = json[name];
-            }
-            resolve();
-          }, function() {
-            resolve();
-          }, false, {
-            headers: Object.assign({'X-Kit-AesGcm': Lampa.Storage.get('aesgcmkey', '')}, lampacAuthHeaders())
-          });
-        } else resolve();
-      });
-    };
-    this.updateBalanser = function(balanser_name) {
-      var last_select_balanser = Lampa.Storage.cache('online_last_balanser', 3000, {});
-      if (!last_select_balanser || typeof last_select_balanser !== 'object') last_select_balanser = {};
-      last_select_balanser[object.movie.id] = balanser_name;
-      Lampa.Storage.set('online_last_balanser', last_select_balanser);
-    };
-    this.changeBalanser = function(balanser_name) {
-      this.updateBalanser(balanser_name);
-      Lampa.Storage.set('online_balanser', balanser_name);
-      Lampa.Storage.set('active_balanser', balanser_name);
-      var to = this.getChoice(balanser_name);
-      var from = this.getChoice();
-      if (from.voice_name) to.voice_name = from.voice_name;
-      this.saveChoice(to, balanser_name);
-      if (sources[balanser_name] && sources[balanser_name].url) {
-        balanser = balanser_name;
-        source = sources[balanser_name].url;
-        this.reset();
-        this.find();
-        return;
-      }
-      Lampa.Activity.replace();
-    };
-    this.requestParams = function(url) {
-      var query = [];
-      var card_source = object.movie.source || 'tmdb';
-      query.push('id=' + encodeURIComponent(object.movie.id));
-      if (object.movie.imdb_id) query.push('imdb_id=' + (object.movie.imdb_id || ''));
-      if (object.movie.kinopoisk_id) query.push('kinopoisk_id=' + (object.movie.kinopoisk_id || ''));
-      if (object.movie.tmdb_id) query.push('tmdb
